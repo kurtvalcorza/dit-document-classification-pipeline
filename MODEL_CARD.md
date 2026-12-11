@@ -83,7 +83,7 @@ Instrument error reaches the model directly as image error. A changed scanner, a
 
 ###### Environment
 
-**Operating environment.** The package and notebook run on CPU or on a CUDA GPU. The notebook uses float32 throughout (`DTYPE = torch.float32`) and has been run on a Google Colab Tesla T4. No mixed precision, quantisation or compilation is used, and no feature requires particular hardware. The package requires Python 3.12 (`requires-python = ">=3.12,<3.13"`) and pins `torch==2.14.0`, `torchvision==0.29.0`, `transformers==4.57.6`, `safetensors==0.8.0`, `numpy==2.5.3`, `pillow==11.3.0` and `huggingface-hub==0.36.2`. The notebook pins the same model libraries plus `datasets==4.1.1`, and keeps the NumPy 2.x that a hosted kernel has already imported instead of reinstalling it.
+**Operating environment.** The package and notebook run on CPU or on a CUDA GPU. The notebook uses float32 throughout (`DTYPE = torch.float32`) and has been run on a Google Colab Tesla T4. No mixed precision, quantisation or compilation is used, and no feature requires particular hardware. The package requires Python 3.12 (`requires-python = ">=3.12,<3.13"`) and pins `torch==2.14.0`, `torchvision==0.29.0`, `transformers==5.20.2`, `safetensors==0.8.0`, `numpy==2.5.3`, `pillow==13.0.0` and `huggingface-hub==1.32.0`. The notebook pins the same model libraries plus `datasets==4.1.1`, and keeps the NumPy 2.x that a hosted kernel has already imported instead of reinstalling it.
 
 **Data environment.** The model assumes the deployment pages resemble RVL-CDIP: scanned office documents from the late twentieth century, largely in English, in one of the 16 classes. Measured accuracy is only meaningful under that assumption, because the tutorial sample is drawn from the same distribution the checkpoint was fine-tuned on. The sample pages are IIT-CDIP images, which DiT saw during pre-training, and may include RVL-CDIP fine-tuning pages, so the measured accuracy may overstate performance on unseen documents. Expect degradation on born-digital renders, phone photographs, colour documents, non-English pages, modern document types such as receipts and slides, and pages rotated or cropped relative to a typical scan. No measurement in this repository covers those conditions.
 
@@ -195,7 +195,7 @@ The Hugging Face model repository declares no model-specific licence. Microsoft'
 
 ## Verification records
 
-Executions of the tutorial notebook are recorded in [`docs/release-verification.md`](docs/release-verification.md). The one hosted execution so far:
+Executions of the tutorial notebook are recorded in [`docs/release-verification.md`](docs/release-verification.md). The latest is the 2026-12-11 Colab CLI run of the current notebook blob `5dfb480a` under `transformers 5.20.2`, whose printed metrics equal the 2026-10-12 run under 4.57.6. The first hosted execution:
 
 - **Date:** 2026-09-26
 - **Subject:** `tutorials/DIMER_Document_Type_Classification_RVL_CDIP_Workshop.ipynb` at commit `9e64856d38250b27ce63ff8b9eab2f311061c7b1`, notebook blob `56fb04d9`; the executed copy is archived under `docs/execution-evidence/2026-09-26/`

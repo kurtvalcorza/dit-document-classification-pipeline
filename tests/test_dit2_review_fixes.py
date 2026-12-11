@@ -276,7 +276,9 @@ def test_stage_lines_are_labelled_and_messages_explained():
     assert 'print({"sample_images"' not in stage and 'print({"pages"' not in stage
     assert 'sample stage: ' in stage and 'predict stage: ' in stage
     text = cell('6fdf13b3')
-    assert 'Using a slow image processor' in text and "'reduce_labels'" in text and 'expected and' in text
+    # transformers 5.20.2 prints neither 4.57.6 message; its one extra output is the weight-loading bar.
+    assert 'Using a slow image processor' not in text and 'UserWarning' not in text
+    assert '`Loading weights`' in text and 'is expected' in text and '`reduce_labels`' in text
 
 
 def test_stage_sample_and_predict_differ_only_in_their_final_print():

@@ -30,6 +30,10 @@ from dit_document_classification_pipeline import (  # noqa: E402
     SOURCE_SHA256,
     sha256_file,
 )
+from dit_document_classification_pipeline.pipeline import (  # noqa: E402
+    check_loading_info,
+    load_image_processor,
+)
 
 TOLERANCE = 1e-6
 ALLOWED_PICKLE_GLOBALS = {
@@ -105,7 +109,7 @@ def convert(root: Path, *, download: bool = False, remove_source: bool = False) 
     import transformers
     from safetensors import __version__ as safetensors_version
     from safetensors.torch import load_file, save_file
-    from transformers import AutoConfig, AutoImageProcessor, AutoModelForImageClassification
+    from transformers import AutoConfig, BeitForImageClassification
 
     loaded = torch.load(source, map_location="cpu", weights_only=True)
     state = _state_dict(loaded)
@@ -124,11 +128,18 @@ def convert(root: Path, *, download: bool = False, remove_source: bool = False) 
     labels = tuple(config.id2label[i] for i in range(config.num_labels))
     if labels != CLASS_NAMES:
         raise ValueError(f"config class ordering is not canonical: {labels}")
-    processor = AutoImageProcessor.from_pretrained(root, local_files_only=True, trust_remote_code=False)
-    source_model = AutoModelForImageClassification.from_config(config, trust_remote_code=False)
-    converted_model = AutoModelForImageClassification.from_config(config, trust_remote_code=False)
-    source_model.load_state_dict(state, strict=True)
-    converted_model.load_state_dict(reloaded, strict=True)
+    processor = load_image_processor(root)
+
+    def build(tensors: dict[str, Any]) -> Any:
+        # transformers 5.x renamed the BEiT modules; from_pretrained maps the checkpoint's names onto them.
+        model, info = BeitForImageClassification.from_pretrained(
+            None, config=config, state_dict=dict(tensors), output_loading_info=True
+        )
+        check_loading_info(info)
+        return model
+
+    source_model = build(state)
+    converted_model = build(reloaded)
     source_model.eval()
     converted_model.eval()
 

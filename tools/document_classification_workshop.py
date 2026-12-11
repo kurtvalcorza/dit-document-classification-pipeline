@@ -33,11 +33,11 @@ PINS = {
     "torch": "2.14.0",
     "torchvision": "0.29.0",
     "torchaudio": "2.11.0",
-    "transformers": "4.57.6",
+    "transformers": "5.20.2",
     "safetensors": "0.8.0",
     "numpy": "2.1.3",
     "pillow": "13.0.0",
-    "huggingface-hub": "0.36.2",
+    "huggingface-hub": "1.32.0",
     "datasets": "4.1.1",
 }
 
@@ -196,11 +196,32 @@ def make_probe(kind):
     return image
 
 
+def load_image_processor(location):
+    """Load the pinned image processor on the PIL backend, which reproduces transformers 4.57.6's pixels.
+
+    transformers 5.x otherwise picks the torchvision backend, whose pixel values differ slightly.
+    """
+    from transformers import AutoImageProcessor
+
+    processor = AutoImageProcessor.from_pretrained(str(location), backend="pil", local_files_only=True)
+    name = type(processor).__name__
+    if name != "BeitImageProcessorPil":
+        raise RuntimeError(f"Expected the PIL image processor, got {name}")
+    return processor
+
+
+def check_loading_info(info, what):
+    """Refuse a model load that left any tensor missing, unexpected, mismatched or in error."""
+    problems = {key: sorted(map(str, value)) for key, value in info.items() if value}
+    if problems:
+        raise RuntimeError(f"Strict state identity failed for the {what}: {problems}")
+
+
 def convert_and_verify():
     """Convert the verified pickle once to SafeTensors and prove tensor identity and logit parity."""
     import torch
     from safetensors.torch import save_file
-    from transformers import AutoConfig, AutoImageProcessor, AutoModelForImageClassification
+    from transformers import AutoConfig, AutoModelForImageClassification, BeitForImageClassification
 
     downloaded = read_state("download.json")
     source_bin = SOURCE_DIR / "pytorch_model.bin"
@@ -220,14 +241,16 @@ def convert_and_verify():
     if not isinstance(state, dict) or not state:
         raise RuntimeError("Source checkpoint did not decode to a non-empty state dict")
 
-    source_model = AutoModelForImageClassification.from_config(config)
-    missing, unexpected = source_model.load_state_dict(state, strict=False)
-    if missing or unexpected:
-        raise RuntimeError(f"Strict state identity failed; missing={missing}, unexpected={unexpected}")
+    # transformers 5.x renamed the BEiT modules; from_pretrained maps the checkpoint's tensor names onto them.
+    source_model, info = BeitForImageClassification.from_pretrained(
+        None, config=config, state_dict=dict(state), output_loading_info=True
+    )
+    check_loading_info(info, "source checkpoint")
     source_model.eval()
 
+    # The converted file keeps the checkpoint's own tensor names, so either transformers major can load it.
     converted_path = CONVERTED_DIR / "model.safetensors"
-    cpu_state = {k: v.detach().cpu().contiguous() for k,v in source_model.state_dict().items()}
+    cpu_state = {k: v.detach().cpu().clone().contiguous() for k,v in state.items()}
     save_file(cpu_state, str(converted_path))
 
     converted_sha256 = sha256_file(converted_path)
@@ -264,10 +287,12 @@ def convert_and_verify():
         json.dumps(conversion_manifest, indent=2), encoding="utf-8"
     )
 
-    processor_probe = AutoImageProcessor.from_pretrained(str(CONVERTED_DIR), local_files_only=True)
-    converted_model_probe = AutoModelForImageClassification.from_pretrained(
-        str(CONVERTED_DIR), local_files_only=True
-    ).eval()
+    processor_probe = load_image_processor(CONVERTED_DIR)
+    converted_model_probe, info = AutoModelForImageClassification.from_pretrained(
+        str(CONVERTED_DIR), local_files_only=True, output_loading_info=True
+    )
+    check_loading_info(info, "converted snapshot")
+    converted_model_probe.eval()
 
     probe_images = [make_probe("letter"), make_probe("form")]
     probe_inputs = processor_probe(images=probe_images, return_tensors="pt")
@@ -447,14 +472,19 @@ def stage_sample():
 # ---- model load and inference ----------------------------------------------------------------------------
 def load_converted_model():
     """Load only the converted SafeTensors snapshot; the source pickle is never used for evaluation."""
-    from transformers import AutoImageProcessor, AutoModelForImageClassification
+    from transformers import AutoModelForImageClassification
 
-    processor = AutoImageProcessor.from_pretrained(str(CONVERTED_DIR), local_files_only=True)
+    processor = load_image_processor(CONVERTED_DIR)
     t0 = time.perf_counter()
-    model = AutoModelForImageClassification.from_pretrained(
+    model, info = AutoModelForImageClassification.from_pretrained(
         str(CONVERTED_DIR),
         local_files_only=True,
-    ).to(device()).eval()
+        trust_remote_code=False,
+        use_safetensors=True,
+        output_loading_info=True,
+    )
+    check_loading_info(info, "converted snapshot")
+    model = model.to(device()).eval()
     model_load_seconds = time.perf_counter() - t0
     config_labels = [model.config.id2label[i] for i in range(16)]
     if config_labels != LABELS:

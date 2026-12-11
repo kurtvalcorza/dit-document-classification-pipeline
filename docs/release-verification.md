@@ -2,7 +2,7 @@
 
 ## Current decision
 
-`tutorials/DIMER_Document_Type_Classification_RVL_CDIP_Workshop.ipynb` remains **Candidate** under DIMER Notebook Specification 2.2. Its default path has one successful hosted execution (Google Colab T4, 2026-09-26, recorded below) on notebook blob `56fb04d9`. The 2026-09-28 review fixes (below) change code cells. The fixed revision (commit `6d2e708`, notebook blob `4b1e9295`) has one successful hosted default-path execution (Google Colab T4, 2026-09-28, recorded below) with outputs identical to the 2026-09-26 run. BYOD and `RUN_ROBUSTNESS=False` have no hosted execution on this revision. The bring-your-own-pages branch (REL12) has no hosted execution yet. Checkpoint redistribution remains `pending-review`, as declared in the notebook, and local tests do not change it. The 2026-10-03 uv isolated environment change (below) produces notebook blob `41fb7b1a` (commit `8ef7fae`), which has one successful hosted default-path execution (Colab CLI sequential execution on a fresh Colab Tesla T4, 2026-10-03, recorded below) with metrics, digests and figures identical to the 2026-09-28 run. The 2026-10-13 review fixes (review round 2026-10-12, below) produce notebook blob `1a5f1514`, and the peer-review follow-up (below) blob `d20171b1` (commit `00739be`). Blob `d20171b1` has one successful hosted default-path execution (Colab CLI sequential execution on a fresh Colab Tesla T4, 2026-10-12, recorded below) with every existing metric, count and digest equal to the 2026-10-03 run; blob `1a5f1514` was not run on its own.
+`tutorials/DIMER_Document_Type_Classification_RVL_CDIP_Workshop.ipynb` remains **Candidate** under DIMER Notebook Specification 2.2. Its default path has one successful hosted execution (Google Colab T4, 2026-09-26, recorded below) on notebook blob `56fb04d9`. The 2026-09-28 review fixes (below) change code cells. The fixed revision (commit `6d2e708`, notebook blob `4b1e9295`) has one successful hosted default-path execution (Google Colab T4, 2026-09-28, recorded below) with outputs identical to the 2026-09-26 run. BYOD and `RUN_ROBUSTNESS=False` have no hosted execution on this revision. The bring-your-own-pages branch (REL12) has no hosted execution yet. Checkpoint redistribution remains `pending-review`, as declared in the notebook, and local tests do not change it. The 2026-10-03 uv isolated environment change (below) produces notebook blob `41fb7b1a` (commit `8ef7fae`), which has one successful hosted default-path execution (Colab CLI sequential execution on a fresh Colab Tesla T4, 2026-10-03, recorded below) with metrics, digests and figures identical to the 2026-09-28 run. The 2026-10-13 review fixes (review round 2026-10-12, below) produce notebook blob `1a5f1514`, and the peer-review follow-up (below) blob `d20171b1` (commit `00739be`). Blob `d20171b1` has one successful hosted default-path execution (Colab CLI sequential execution on a fresh Colab Tesla T4, 2026-10-12, recorded below) with every existing metric, count and digest equal to the 2026-10-03 run; blob `1a5f1514` was not run on its own. The move to transformers 5.20.2 and huggingface-hub 1.32.0 produces the current notebook blob `5dfb480a` (commit `36ffe77`), which has one successful hosted default-path execution (Colab CLI sequential execution on a fresh Colab Tesla T4, 2026-12-11, recorded below) with every printed metric and count equal to the 2026-10-12 run; the runs of earlier blobs are history for it (REL14). BYOD, including a refused input, and `RUN_ROBUSTNESS=False` have no hosted execution on this blob.
 
 ## Verification coverage (automatic versus manual)
 
@@ -187,6 +187,7 @@ Output comparison with the 2026-09-28 run (difflib on normalised text outputs, p
 |---|---|---|---|---|---|---|
 | 2026-10-03 | `8ef7fae` | `41fb7b1a` | Colab CLI 0.7.4, fresh Colab Tesla T4 | default only, CLI sequential execution (not a browser Run all) | PASS, 20/20 cells; metrics equal to 2026-09-28 | [notebook](execution-evidence/2026-10-03/DIMER_Document_Type_Classification_RVL_CDIP_Workshop_8ef7fae_colab-cli-t4.ipynb) |
 | 2026-10-12 | `00739be` | `d20171b1` | Colab CLI 0.7.4, fresh Colab Tesla T4 | default only, CLI sequential execution (not a browser Run all) | PASS, 20/20 cells; existing metrics equal to 2026-10-03 | [notebook](execution-evidence/2026-10-12/DIMER_Document_Type_Classification_RVL_CDIP_Workshop_00739be_colab-cli-t4.ipynb) |
+| 2026-12-11 | `36ffe77` | `5dfb480a` (current) | Colab CLI, fresh Colab Tesla T4; Transformers 5.20.2 | default only, CLI sequential execution (not a browser Run all) | PASS, 20/20 cells; printed metrics equal to 2026-10-12 | [notebook](execution-evidence/2026-12-11-36ffe77/DIMER_Document_Type_Classification_RVL_CDIP_Workshop_36ffe77_colab-cli-t4.ipynb) |
 
 Still open: a hosted BYOD run with the real model (REL12), a hosted `RUN_ROBUSTNESS=False` run, and the observed learner walkthrough. Status remains **Candidate**; redistribution stays `pending-review`.
 
@@ -270,3 +271,39 @@ The only differing printed lines are the changes this PR makes: the `dataset`, `
 | Browser Run all, forms and galleries as rendered in a browser | Not assessed (CLI). |
 
 Status remains **Candidate**. Still open: a browser BYOD run with one accepted and one refused input (REL12) and a hosted `RUN_ROBUSTNESS=False` run.
+
+### Colab CLI execution of revision `36ffe77` — 2026-12-11 (transformers 5.20.2)
+
+[Executed notebook](execution-evidence/2026-12-11-36ffe77/DIMER_Document_Type_Classification_RVL_CDIP_Workshop_36ffe77_colab-cli-t4.ipynb), archived byte for byte, SHA-256 `6353612cd5b5a637d3ca258f9b0fab443132c505c8581eea22b17aaa1ce8652b`; [`exec.log`](execution-evidence/2026-12-11-36ffe77/exec.log) SHA-256 `b7b72b01153a1a9d6cde2580db5f40d27624a24961df2772a3bf29c233f56a29` and [`run_summary.json`](execution-evidence/2026-12-11-36ffe77/run_summary.json) SHA-256 `aae00db7c58561dbe1904242a3446c1535dbad3b1cce607f3f40f7a7c4cc71c0`, also byte copies.
+
+- **Subject.** Commit `36ffe77322fac534357c863d2f9ef627c8f586cf` (branch `deps/transformers-5.20.2`), notebook blob `5dfb480ab74776e0d0ac1c7e20d92209603bc940`, the current blob. It moves the isolated environment from Transformers 4.57.6 to 5.20.2 and huggingface_hub from 0.36.2 to 1.32.0, and carries the stage file that loads the 4.x-named checkpoint and checks the converted snapshot. The runs of `d20171b1` and earlier blobs are history for it (REL14).
+- **Executor.** Colab CLI (`colab exec -f`; CLI version not recorded in the evidence files), fresh Colab Tesla T4 (session `suite-dit-36ffe77-d823`, created for this run and stopped afterwards; started 2026-12-11 06:44:07 UTC).
+- **Evidence boundary.** CLI sequential execution of the code cells in one kernel, not a browser Run all: forms were not rendered, no upload or download dialog was answered, and only the default path ran. The CLI does not set execution counts; order is evidenced by its `Executing cell k/20` log lines.
+- **Source match.** All 50 cells have the same IDs, order and source as blob `5dfb480a`.
+- **Execution.** 20/20 code cells executed in order in one pass, no error outputs, no restart. Wall time 263.2 s including session start and stop.
+- **Runtime.** Isolated environment: CPython 3.12.12, torch 2.14.0+cu130, torchvision 0.29.0+cu130, Transformers 5.20.2, datasets 4.1.1, huggingface_hub 1.32.0, NumPy 2.1.3, Pillow 13.0.0, Tesla T4 (15,637,086,208 bytes). Kernel: Python 3.13.18, NumPy 2.4.6, Pillow 13.0.0. Peak GPU memory during sample inference: 478,888,960 bytes (498,254,848 in the 2026-10-12 run).
+- **Settings.** Defaults: `RUN_ROBUSTNESS=True`, `USE_BYOD=False`, `RUN_SELECTIVE_CLASSIFICATION=False`.
+
+Comparison with the 2026-10-12 run of blob `d20171b1` under Transformers 4.57.6 (every printed line at full length, after removing timings, memory figures, paths and load or download messages). Every other printed number is equal; the only lines that differ are the two that list the isolated and kernel package versions:
+
+| Measure | 2026-10-12 (blob `d20171b1`, 4.57.6) | 2026-12-11 (blob `5dfb480a`, 5.20.2) |
+|---|---:|---:|
+| Accuracy | 0.953125 (305/320) | 0.953125 (305/320) |
+| Macro F1 | 0.9530115891276032 | 0.9530115891276032 |
+| Top-3 accuracy | 0.99375 (318/320) | 0.99375 (318/320) |
+| Pages with a tied top-1 score | 0 | 0 |
+| Sample digest | `4ca6881427c4…` | `4ca6881427c4…` |
+| Conversion parity, max abs logit difference | 0.0 | 0.0 |
+| Robustness accuracy: original / rotate90 / rotate180 / low resolution / centre crop | 0.812 / 0.500 / 0.688 / 0.750 / 0.812 | 0.812 / 0.500 / 0.688 / 0.750 / 0.812 |
+| Robustness stability | 1.000 / 0.625 / 0.875 / 0.938 / 1.000 | 1.000 / 0.625 / 0.875 / 0.938 / 1.000 |
+
+The embedded figures were not compared.
+
+| Journey | Verdict |
+|---|---|
+| Default path (fresh T4, CLI sequential execution) | **Pass.** Completes to the terminal summary; every printed metric and count equals the 2026-10-12 run. |
+| BYOD (accepted and refused input) | Not assessed under Transformers 5.20.2: `USE_BYOD=False`, and no scripted refusal was run for this blob. |
+| `RUN_ROBUSTNESS=False` | Not assessed. |
+| Browser Run all, forms and galleries as rendered in a browser | Not assessed (CLI). |
+
+Status remains **Candidate**; redistribution stays `pending-review`. Still open: a browser BYOD run with one accepted and one refused input (REL12) and a hosted `RUN_ROBUSTNESS=False` run.
