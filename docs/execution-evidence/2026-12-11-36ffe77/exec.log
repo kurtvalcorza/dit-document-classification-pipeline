@@ -1,0 +1,616 @@
+[colab] Parsing notebook '/home/kurt/colab-runs/dit-document-classification-pipeline-36ffe77-d82359/DIMER_Document_Type_Classification_RVL_CDIP_Workshop_36ffe77_colab-cli-t4.ipynb'...
+[colab] Executing cell 1/20 - 73612e03...
+{'sample_seed': 42, 'sample_per_class': 20, 'run_robustness': True, 'use_byod': False, 'output_dir': 'outputs/document_type_classification'}
+[colab] Executing cell 2/20 - Carried stage file and hash lock (infrastructure)...
+Carried stage file and hash lock verified: ['document_classification_workshop.py', 'requirements.lock.txt']
+[colab] Executing cell 3/20 - Build the isolated runtime (pinned uv, CPython 3.12.12, hash-locked wheels)...
+GPU: Tesla T4
+Creating the isolated Python 3.12.12 environment...
+Installing the hashed dependency lock (several minutes; CUDA wheels are large)...
+{'python': '3.12.12', 'torch': '2.14.0+cu130', 'torchvision': '0.29.0+cu130', 'transformers': '5.20.2', 'datasets': '4.1.1', 'huggingface_hub': '1.32.0', 'numpy': '2.1.3', 'pillow': '13.0.0', 'device': 'cuda:0', 'cuda_available': True, 'gpu_name': 'Tesla T4', 'gpu_total_memory_bytes': 15637086208}
+{'kernel_python': '3.13.18', 'kernel_numpy': '2.4.6', 'kernel_pillow': '13.0.0'}
+[colab] Executing cell 4/20 - 3eaee889...
+                                                                                
+ def download_and_verify_checkpoint():                                          
+     """Download the pinned files and refuse a source checkpoint whose SHA-256  
+ differs from the pin."""                                                       
+     from huggingface_hub import hf_hub_download                                
+                                                                                
+     SOURCE_DIR.mkdir(parents=True, exist_ok=True)                              
+     CONVERTED_DIR.mkdir(parents=True, exist_ok=True)                           
+     for filename in ("config.json", "preprocessor_config.json",                
+ "pytorch_model.bin"):                                                          
+         hf_hub_download(                                                       
+             repo_id=MODEL_ID,                                                  
+             filename=filename,                                                 
+             revision=MODEL_REVISION,                                           
+             local_dir=str(SOURCE_DIR),                                         
+         )                                                                      
+                                                                                
+     source_bin = SOURCE_DIR / "pytorch_model.bin"                              
+     actual_source_sha = sha256_file(source_bin)                                
+     if actual_source_sha != SOURCE_BIN_SHA256:                                 
+         raise RuntimeError(                                                    
+             f"Source checkpoint SHA-256 {actual_source_sha} != pinned          
+ {SOURCE_BIN_SHA256}; refusing to load"                                         
+         )                                                                      
+     return {                                                                   
+         "model_id": MODEL_ID,                                                  
+         "revision": MODEL_REVISION,                                            
+         "source_bin_bytes": source_bin.stat().st_size,                         
+         "source_bin_sha256": actual_source_sha,                                
+         "config_sha256": sha256_file(SOURCE_DIR / "config.json"),              
+         "processor_sha256": sha256_file(SOURCE_DIR /                           
+ "preprocessor_config.json"),                                                   
+     }                                                                          
+                                                                                
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+{'model_id': 'microsoft/dit-base-finetuned-rvlcdip', 'revision': '23f8b03d130fb66bbc9a15df3c75d753e49240eb', 'source_bin_bytes': 343362393, 'source_bin_sha256': '1b7a901642c36ec7e32de997683223faf02028624fb2e62a7e7e798a5dd1344e', 'config_sha256': '7b7d7bbeff911268dbd0bf735dad4de3614c72e3a9e511a04700068b9f872f6f', 'processor_sha256': 'e04b5163749dcc966092f2dd359d88ed499f1ed5d3d8b1095d9b9d7f54b1c8be'}
+[colab] Executing cell 5/20 - d954e7b8...
+                                                                                
+ def make_probe(kind):                                                          
+     from PIL import Image, ImageDraw                                           
+                                                                                
+     image = Image.new("RGB", (900, 1200), "white")                             
+     draw = ImageDraw.Draw(image)                                               
+     if kind == "letter":                                                       
+         for y in range(140, 980, 45):                                          
+             draw.line((120,y,760,y), fill="black", width=3)                    
+         draw.rectangle((110,80,420,115), outline="black", width=3)             
+     else:                                                                      
+         for y in range(100, 1050, 80):                                         
+             draw.rectangle((100,y,800,y+35), outline="black", width=2)         
+         draw.line((450,100,450,1085), fill="black", width=2)                   
+     return image                                                               
+                                                                                
+ def convert_and_verify():                                                      
+     """Convert the verified pickle once to SafeTensors and prove tensor        
+ identity and logit parity."""                                                  
+     import torch                                                               
+     from safetensors.torch import save_file                                    
+     from transformers import AutoConfig, AutoModelForImageClassification,      
+ BeitForImageClassification                                                     
+                                                                                
+     downloaded = read_state("download.json")                                   
+     source_bin = SOURCE_DIR / "pytorch_model.bin"                              
+     if sha256_file(source_bin) != SOURCE_BIN_SHA256:                           
+         raise RuntimeError("Source checkpoint changed after verification; run  
+ the download cell again")                                                      
+                                                                                
+     # Copy load-bearing non-weight assets into the converted snapshot.         
+     shutil.copy2(SOURCE_DIR / "config.json", CONVERTED_DIR / "config.json")    
+     shutil.copy2(SOURCE_DIR / "preprocessor_config.json", CONVERTED_DIR /      
+ "preprocessor_config.json")                                                    
+                                                                                
+     config = AutoConfig.from_pretrained(str(SOURCE_DIR),                       
+ local_files_only=True)                                                         
+     actual_labels = [config.id2label[i] for i in range(16)]                    
+     if actual_labels != LABELS:                                                
+         raise RuntimeError(f"Config class ordering changed: {actual_labels}")  
+                                                                                
+     state = torch.load(source_bin, map_location="cpu", weights_only=True)      
+     if not isinstance(state, dict) or not state:                               
+         raise RuntimeError("Source checkpoint did not decode to a non-empty    
+ state dict")                                                                   
+                                                                                
+     # transformers 5.x renamed the BEiT modules; from_pretrained maps the      
+ checkpoint's tensor names onto them.                                           
+     source_model, info = BeitForImageClassification.from_pretrained(           
+         None, config=config, state_dict=dict(state), output_loading_info=True  
+     )                                                                          
+     check_loading_info(info, "source checkpoint")                              
+     source_model.eval()                                                        
+                                                                                
+     # The converted file keeps the checkpoint's own tensor names, so either    
+ transformers major can load it.                                                
+     converted_path = CONVERTED_DIR / "model.safetensors"                       
+     cpu_state = {k: v.detach().cpu().clone().contiguous() for k,v in           
+ state.items()}                                                                 
+     save_file(cpu_state, str(converted_path))                                  
+                                                                                
+     converted_sha256 = sha256_file(converted_path)                             
+     conversion_manifest = {                                                    
+         "format": "dimer_derived_model_snapshot",                              
+         "formatVersion": 1,                                                    
+         "modelKey": "dit-base-finetuned-rvlcdip",                              
+         "modelId": MODEL_ID,                                                   
+         "revision": MODEL_REVISION,                                            
+         "source": {                                                            
+             "file": "pytorch_model.bin",                                       
+             "bytes": source_bin.stat().st_size,                                
+             "sha256": SOURCE_BIN_SHA256,                                       
+             "serialization": "PyTorch pickle; loaded only with                 
+ weights_only=True",                                                            
+         },                                                                     
+         "derived": {                                                           
+             "file": "model.safetensors",                                       
+             "bytes": converted_path.stat().st_size,                            
+             "sha256": converted_sha256,                                        
+             "derivedFromSha256": SOURCE_BIN_SHA256,                            
+         },                                                                     
+         "companions": {                                                        
+             "config.json": downloaded["config_sha256"],                        
+             "preprocessor_config.json": downloaded["processor_sha256"],        
+         },                                                                     
+         "conversion": {                                                        
+             "torch": torch.__version__,                                        
+             "safetensors": importlib_metadata.version("safetensors"),          
+         },                                                                     
+         "redistributionStatus": "pending-review",                              
+         "hostingStatus": "HOLD",                                               
+     }                                                                          
+     (CONVERTED_DIR / "dimer-base-manifest.json").write_text(                   
+         json.dumps(conversion_manifest, indent=2), encoding="utf-8"            
+     )                                                                          
+                                                                                
+     processor_probe = load_image_processor(CONVERTED_DIR)                      
+     converted_model_probe, info =                                              
+ AutoModelForImageClassification.from_pretrained(                               
+         str(CONVERTED_DIR), local_files_only=True, output_loading_info=True    
+     )                                                                          
+     check_loading_info(info, "converted snapshot")                             
+     converted_model_probe.eval()                                               
+                                                                                
+     probe_images = [make_probe("letter"), make_probe("form")]                  
+     probe_inputs = processor_probe(images=probe_images, return_tensors="pt")   
+                                                                                
+     with torch.inference_mode():                                               
+         source_logits = source_model(**probe_inputs).logits                    
+         converted_logits = converted_model_probe(**probe_inputs).logits        
+                                                                                
+     max_abs_logit_diff = float((source_logits - converted_logits).abs().max()) 
+     if max_abs_logit_diff > 1e-6:                                              
+         raise RuntimeError(f"Converted logit parity failed: max abs            
+ diff={max_abs_logit_diff}")                                                    
+                                                                                
+     if list(source_model.state_dict()) !=                                      
+ list(converted_model_probe.state_dict()):                                      
+         raise RuntimeError("Converted state-dict key ordering differs from     
+ source model")                                                                 
+                                                                                
+     for key in source_model.state_dict():                                      
+         a, b = source_model.state_dict()[key],                                 
+ converted_model_probe.state_dict()[key]                                        
+         if a.shape != b.shape or a.dtype != b.dtype or not torch.equal(a, b):  
+             raise RuntimeError(f"Converted tensor mismatch: {key}")            
+                                                                                
+     return {                                                                   
+         "converted_bytes": converted_path.stat().st_size,                      
+         "converted_sha256": converted_sha256,                                  
+         "parity_max_abs_logit_diff": max_abs_logit_diff,                       
+         "status": "candidate conversion verified",                             
+     }                                                                          
+                                                                                
+Loading weights:   0%|          | 0/212 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 212/212 [00:00<00:00, 30640.68it/s]
+Loading weights:   0%|          | 0/212 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 212/212 [00:00<00:00, 7673.26it/s]
+{'converted_bytes': 343305056, 'converted_sha256': 'b9484ea5054bf02ede62493b4e7789a40873a513fb4a94c5aa786869d841d1f7', 'parity_max_abs_logit_diff': 0.0, 'status': 'candidate conversion verified'}
+[colab] Executing cell 6/20 - ca003003...
+                                                                                
+ def load_pinned_test_split():                                                  
+     from datasets import load_dataset                                          
+                                                                                
+     dataset_test = load_dataset(                                               
+         CONFIG["dataset_id"],                                                  
+         split="test",                                                          
+         revision=CONFIG["dataset_revision"],                                   
+     )                                                                          
+     if len(dataset_test) != 992:                                               
+         raise RuntimeError(f"Expected 992 rows in the pinned derived test      
+ split, got {len(dataset_test)}")                                               
+     return dataset_test                                                        
+                                                                                
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+Generating train split:   0%|          | 0/8000 [00:00<?, ? examples/s]
+Generating train split:  10%|█         | 817/8000 [00:00<00:04, 1494.55 examples/s]
+Generating train split:  20%|██        | 1634/8000 [00:01<00:04, 1574.23 examples/s]
+Generating train split:  31%|███       | 2451/8000 [00:01<00:02, 1882.20 examples/s]
+Generating train split:  41%|████      | 3268/8000 [00:01<00:02, 2264.24 examples/s]
+Generating train split:  50%|█████     | 4000/8000 [00:01<00:01, 2173.65 examples/s]
+Generating train split:  60%|██████    | 4817/8000 [00:02<00:02, 1468.82 examples/s]
+Generating train split:  70%|███████   | 5634/8000 [00:03<00:01, 1300.45 examples/s]
+Generating train split:  81%|████████  | 6451/8000 [00:03<00:00, 1615.91 examples/s]
+Generating train split:  91%|█████████ | 7268/8000 [00:05<00:00, 1140.00 examples/s]
+Generating train split: 100%|██████████| 8000/8000 [00:05<00:00, 1327.46 examples/s]
+Generating train split: 100%|██████████| 8000/8000 [00:05<00:00, 1468.28 examples/s]
+Generating test split:   0%|          | 0/992 [00:00<?, ? examples/s]
+Generating test split:  81%|████████  | 799/992 [00:00<00:00, 1677.50 examples/s]
+Generating test split: 100%|██████████| 992/992 [00:00<00:00, 1860.00 examples/s]
+dataset stage: 992 test rows; label names match the notebook's class order; rows per class: [62]
+[colab] Executing cell 7/20 - 18aafd5c...
+                                                                                
+ def select_sample_indices(labels, sample_seed, sample_per_class):              
+     """Rank rows within each class by SHA-256 of seed:row:label and keep the   
+ first rows of each class."""                                                   
+     ranked = defaultdict(list)                                                 
+     for row_index, label_id in enumerate(labels):                              
+         label_id = int(label_id)                                               
+         key =                                                                  
+ hashlib.sha256(f"{sample_seed}:{row_index}:{label_id}".encode()).hexdigest()   
+         ranked[label_id].append((key,row_index))                               
+                                                                                
+     selected_indices = []                                                      
+     for label_id in range(16):                                                 
+         items = sorted(ranked[label_id])                                       
+         if len(items) < sample_per_class:                                      
+             raise RuntimeError(f"Class {label_id} has only {len(items)} rows") 
+         selected_indices.extend(idx for _key,idx in items[:sample_per_class])  
+     return sorted(selected_indices)                                            
+                                                                                
+ def build_sample(dataset_test, page_dir):                                      
+     """Decode, validate and digest the selected pages; write each as a         
+ lossless RGB PNG for the kernel."""                                            
+     sample_seed, sample_per_class = CONFIG["sample_seed"],                     
+ CONFIG["sample_per_class"]                                                     
+     min_side, max_side, max_pixels = CONFIG["min_image_side"],                 
+ CONFIG["max_image_side"], CONFIG["max_pixels"]                                 
+     labels = [int(label) for label in dataset_test["label"]]                   
+     selected_indices = select_sample_indices(labels, sample_seed,              
+ sample_per_class)                                                              
+                                                                                
+     page_dir = Path(page_dir)                                                  
+     if page_dir.exists():                                                      
+         shutil.rmtree(page_dir)                                                
+     page_dir.mkdir(parents=True)                                               
+     sample_records = []                                                        
+     seen_pixel_digests = set()                                                 
+                                                                                
+     for row_index in selected_indices:                                         
+         row = dataset_test[row_index]                                          
+         raw_bytes, image = image_bytes_and_rgb(row["image"])                   
+         label_id = int(row["label"])                                           
+         if label_id not in range(16):                                          
+             raise RuntimeError(f"Invalid class id {label_id}")                 
+         if not (min_side <= min(image.size) and max(image.size) <= max_side):  
+             raise RuntimeError(f"Row {row_index}: dimensions {image.size}      
+ outside tutorial limits")                                                      
+         if image.width * image.height > max_pixels:                            
+             raise RuntimeError(f"Row {row_index}: image exceeds {max_pixels}   
+ pixels")                                                                       
+         pixel_digest = pixel_sha256(image)                                     
+         if pixel_digest in seen_pixel_digests:                                 
+             raise RuntimeError(f"Duplicate decoded page detected at source row 
+ {row_index}")                                                                  
+         seen_pixel_digests.add(pixel_digest)                                   
+         image_id = f"rvl-derived-test-{row_index:04d}"                         
+         png = page_dir / f"{image_id}.png"                                     
+         image.save(png, format="PNG")                                          
+         sample_records.append({                                                
+             "image_id": image_id,                                              
+             "source_row_index": row_index,                                     
+             "png": str(png),                                                   
+             "source_bytes_sha256": hashlib.sha256(raw_bytes).hexdigest(),      
+             "pixel_sha256": pixel_digest,                                      
+             "width": image.width,                                              
+             "height": image.height,                                            
+             "label_id": label_id,                                              
+             "label": LABELS[label_id],                                         
+         })                                                                     
+                                                                                
+     counts = Counter(r["label_id"] for r in sample_records)                    
+     if (len(sample_records) != 16 * sample_per_class or set(counts.values())   
+ != {sample_per_class}                                                          
+             or len(counts) != 16):                                             
+         raise RuntimeError(f"Balanced sample validation failed: {counts}")     
+                                                                                
+     sample_digest_payload = "\n".join(                                         
+         json.dumps(                                                            
+             [r["source_row_index"], r["label_id"], r["pixel_sha256"]],         
+             separators=(",",":"),                                              
+         )                                                                      
+         for r in sorted(sample_records, key=lambda x:x["source_row_index"])    
+     )                                                                          
+     sample_digest = hashlib.sha256(sample_digest_payload.encode()).hexdigest() 
+     return {"records": sample_records, "sample_digest": sample_digest}         
+                                                                                
+Warning: You are sending unauthenticated requests to the HF Hub. Please set a HF_TOKEN to enable higher rate limits and faster downloads.
+sample stage: 320 pages decoded and saved as lossless PNG; the notebook checks their pixel digests next
+Class counts:
+   0 letter                   20
+   1 form                     20
+   2 email                    20
+   3 handwritten              20
+   4 advertisement            20
+   5 scientific report        20
+   6 scientific publication   20
+   7 specification            20
+   8 file folder              20
+   9 news article             20
+  10 budget                   20
+  11 invoice                  20
+  12 presentation             20
+  13 questionnaire            20
+  14 resume                   20
+  15 memo                     20
+{'sample_images': 320, 'sample_digest': '4ca6881427c4a95fea66652b75cc8e3b72623f843d33173f49604597ed9fe1d3'}
+One page per class, before classification (gold label and image id):
+<PIL.Image.Image image mode=RGB size=1200x470>
+
+[Image saved to: /tmp/tmpzl0rut02.png]
+[colab] Executing cell 8/20 - bbc5b89f...
+{'random_accuracy_expectation': 0.0625, 'majority_class_id': 0, 'majority_label': 'letter', 'majority_accuracy': 0.0625}
+{'random_top3_expectation': 0.1875, 'majority_macro_f1': 0.007352941176470588}
+[colab] Executing cell 9/20 - fe55f221...
+                                                                                
+ def load_converted_model():                                                    
+     """Load only the converted SafeTensors snapshot; the source pickle is      
+ never used for evaluation."""                                                  
+     from transformers import AutoModelForImageClassification                   
+                                                                                
+     processor = load_image_processor(CONVERTED_DIR)                            
+     t0 = time.perf_counter()                                                   
+     model, info = AutoModelForImageClassification.from_pretrained(             
+         str(CONVERTED_DIR),                                                    
+         local_files_only=True,                                                 
+         trust_remote_code=False,                                               
+         use_safetensors=True,                                                  
+         output_loading_info=True,                                              
+     )                                                                          
+     check_loading_info(info, "converted snapshot")                             
+     model = model.to(device()).eval()                                          
+     model_load_seconds = time.perf_counter() - t0                              
+     config_labels = [model.config.id2label[i] for i in range(16)]              
+     if config_labels != LABELS:                                                
+         raise RuntimeError("Loaded class ordering differs from canonical       
+ RVL-CDIP order")                                                               
+     return processor, model, model_load_seconds                                
+                                                                                
+Loading weights:   0%|          | 0/212 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 212/212 [00:00<00:00, 6324.59it/s]
+{'model_load_seconds': 0.6216392880000967, 'parameter_count': 85820176, 'class_count': 16, 'device': 'cuda:0'}
+[colab] Executing cell 10/20 - b485b2eb...
+                                                                                
+ def batched_predict(processor, model, records, batch_size):                    
+     import numpy as np                                                         
+     import torch                                                               
+                                                                                
+     DEVICE = device()                                                          
+     all_logits = []                                                            
+     timings = []                                                               
+     if torch.cuda.is_available():                                              
+         torch.cuda.reset_peak_memory_stats()                                   
+                                                                                
+     # Warm-up.                                                                 
+     warm = processor(images=[records[0]["image"]],                             
+ return_tensors="pt").to(DEVICE)                                                
+     with torch.inference_mode():                                               
+         _ = model(**warm).logits                                               
+     if torch.cuda.is_available():                                              
+         torch.cuda.synchronize()                                               
+                                                                                
+     for start in range(0, len(records), batch_size):                           
+         batch_records = records[start:start+batch_size]                        
+         inputs = processor(                                                    
+             images=[r["image"] for r in batch_records],                        
+             return_tensors="pt",                                               
+         ).to(DEVICE)                                                           
+         if torch.cuda.is_available():                                          
+             torch.cuda.synchronize()                                           
+         t0 = time.perf_counter()                                               
+         with torch.inference_mode():                                           
+             logits = model(**inputs).logits                                    
+         if torch.cuda.is_available():                                          
+             torch.cuda.synchronize()                                           
+         timings.append(time.perf_counter() - t0)                               
+         if logits.shape != (len(batch_records), 16):                           
+             raise RuntimeError(f"Unexpected logits shape:                      
+ {tuple(logits.shape)}")                                                        
+         if not torch.isfinite(logits).all():                                   
+             raise RuntimeError("Model produced non-finite logits")             
+         all_logits.append(logits.float().cpu())                                
+                                                                                
+     logits = torch.cat(all_logits, dim=0).numpy()                              
+     scores = torch.softmax(torch.from_numpy(logits), dim=1).numpy()            
+     if not np.allclose(scores.sum(axis=1), 1.0, atol=1e-5):                    
+         raise RuntimeError("Softmax score rows do not sum approximately to 1") 
+     peak_gpu = torch.cuda.max_memory_allocated() if torch.cuda.is_available()  
+ else None                                                                      
+     return logits, scores, timings, peak_gpu                                   
+                                                                                
+Loading weights:   0%|          | 0/212 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 212/212 [00:00<00:00, 5353.87it/s]
+predict stage: 320 pages scored in 20 batches on cuda:0
+{'pages': 320, 'batches': 20, 'total_model_forward_seconds': 2.9583896870001354, 'mean_batch_seconds': 0.14791948435000676, 'peak_gpu_memory_bytes': 478888960, 'pages_with_tied_top1_score': 0}
+[colab] Executing cell 11/20 - e3dd9263...
+{'accuracy': 0.953125, 'macro_f1': 0.9530115891276032, 'top3_accuracy': 0.99375, 'random_accuracy_expectation': 0.0625, 'majority_accuracy': 0.0625}
+
+Per-class metrics, weakest recall first:
+class                    support precision  recall     f1 top3_recall
+scientific report             20     0.850   0.850  0.850       1.000
+presentation                  20     0.850   0.850  0.850       1.000
+letter                        20     1.000   0.900  0.947       0.950
+form                          20     0.947   0.900  0.923       1.000
+handwritten                   20     1.000   0.900  0.947       0.950
+scientific publication        20     0.950   0.950  0.950       1.000
+news article                  20     0.950   0.950  0.950       1.000
+budget                        20     0.950   0.950  0.950       1.000
+email                         20     1.000   1.000  1.000       1.000
+advertisement                 20     0.909   1.000  0.952       1.000
+specification                 20     1.000   1.000  1.000       1.000
+file folder                   20     1.000   1.000  1.000       1.000
+invoice                       20     1.000   1.000  1.000       1.000
+questionnaire                 20     0.909   1.000  0.952       1.000
+resume                        20     1.000   1.000  1.000       1.000
+memo                          20     0.952   1.000  0.976       1.000
+[colab] Executing cell 12/20 - 474bc879...
+Raw confusion matrix (rows=gold, columns=prediction):
+        0   1   2   3   4   5   6   7   8   9  10  11  12  13  14  15
+  0 letter          18   1   0   0   0   0   0   0   0   0   0   0   1   0   0   0
+  1 form             0  18   0   0   0   1   0   0   0   0   1   0   0   0   0   0
+  2 email            0   0  20   0   0   0   0   0   0   0   0   0   0   0   0   0
+  3 handwritten      0   0   0  18   0   0   0   0   0   0   0   0   0   2   0   0
+  4 advertisement    0   0   0   0  20   0   0   0   0   0   0   0   0   0   0   0
+  5 scientific rep   0   0   0   0   1  17   0   0   0   0   0   0   2   0   0   0
+  6 scientific pub   0   0   0   0   0   0  19   0   0   1   0   0   0   0   0   0
+  7 specification    0   0   0   0   0   0   0  20   0   0   0   0   0   0   0   0
+  8 file folder      0   0   0   0   0   0   0   0  20   0   0   0   0   0   0   0
+  9 news article     0   0   0   0   1   0   0   0   0  19   0   0   0   0   0   0
+ 10 budget           0   0   0   0   0   0   0   0   0   0  19   0   0   0   0   1
+ 11 invoice          0   0   0   0   0   0   0   0   0   0   0  20   0   0   0   0
+ 12 presentation     0   0   0   0   0   2   1   0   0   0   0   0  17   0   0   0
+ 13 questionnaire    0   0   0   0   0   0   0   0   0   0   0   0   0  20   0   0
+ 14 resume           0   0   0   0   0   0   0   0   0   0   0   0   0   0  20   0
+ 15 memo             0   0   0   0   0   0   0   0   0   0   0   0   0   0   0  20
+
+Most frequent confusion pairs (gold -> predicted; pages out of the gold class's pages).
+A pair seen on 1 or 2 pages is an anecdote to inspect, and the gold label itself may be wrong (Section 14):
+  presentation -> scientific report: 2 of 20 pages
+  scientific report -> presentation: 2 of 20 pages
+  handwritten -> questionnaire: 2 of 20 pages
+  presentation -> scientific publication: 1 of 20 pages
+  budget -> memo: 1 of 20 pages
+  news article -> advertisement: 1 of 20 pages
+  scientific publication -> news article: 1 of 20 pages
+  scientific report -> advertisement: 1 of 20 pages
+  form -> budget: 1 of 20 pages
+  form -> scientific report: 1 of 20 pages
+[colab] Executing cell 13/20 - a87b58d8...
+High-confidence incorrect:
+  rvl-derived-test-0123: gold=presentation pred=scientific report score=0.896 margin=0.883
+  rvl-derived-test-0960: gold=news article pred=advertisement score=0.888 margin=0.856
+  rvl-derived-test-0908: gold=letter pred=presentation score=0.839 margin=0.808
+  rvl-derived-test-0436: gold=scientific report pred=presentation score=0.833 margin=0.787
+  rvl-derived-test-0319: gold=handwritten pred=questionnaire score=0.815 margin=0.775
+  rvl-derived-test-0628: gold=form pred=budget score=0.797 margin=0.682
+  rvl-derived-test-0861: gold=presentation pred=scientific publication score=0.765 margin=0.627
+  rvl-derived-test-0139: gold=handwritten pred=questionnaire score=0.761 margin=0.609
+
+Lowest margins:
+  rvl-derived-test-0244: gold=budget pred=memo margin=0.0090
+  rvl-derived-test-0504: gold=scientific report pred=presentation margin=0.0437
+  rvl-derived-test-0411: gold=scientific report pred=scientific report margin=0.1331
+  rvl-derived-test-0852: gold=presentation pred=presentation margin=0.2905
+  rvl-derived-test-0766: gold=form pred=scientific report margin=0.3491
+  rvl-derived-test-0724: gold=budget pred=budget margin=0.3922
+  rvl-derived-test-0631: gold=specification pred=specification margin=0.4016
+  rvl-derived-test-0208: gold=scientific report pred=scientific report margin=0.4906
+[colab] Executing cell 14/20 - db6311a0...
+Robustness probe:
+   0 letter                   rvl-derived-test-0587
+   1 form                     rvl-derived-test-0775
+   2 email                    rvl-derived-test-0270
+   3 handwritten              rvl-derived-test-0319
+   4 advertisement            rvl-derived-test-0141
+   5 scientific report        rvl-derived-test-0928
+   6 scientific publication   rvl-derived-test-0521
+   7 specification            rvl-derived-test-0063
+   8 file folder              rvl-derived-test-0865
+   9 news article             rvl-derived-test-0901
+  10 budget                   rvl-derived-test-0298
+  11 invoice                  rvl-derived-test-0465
+  12 presentation             rvl-derived-test-0861
+  13 questionnaire            rvl-derived-test-0413
+  14 resume                   rvl-derived-test-0213
+  15 memo                     rvl-derived-test-0272
+[colab] Executing cell 15/20 - 3891d68d...
+                                                                                
+ def transform_variant(image, variant):                                         
+     from PIL import Image                                                      
+                                                                                
+     image = image.convert("RGB")                                               
+     if variant == "original":                                                  
+         return image                                                           
+     if variant == "rotate90":                                                  
+         return image.rotate(-90, expand=True, fillcolor="white")               
+     if variant == "rotate180":                                                 
+         return image.rotate(180, expand=True, fillcolor="white")               
+     if variant == "low_resolution":                                            
+         low = image.resize((112,112), Image.Resampling.BILINEAR)               
+         return low.resize(image.size, Image.Resampling.BILINEAR)               
+     if variant == "center_crop":                                               
+         w,h = image.size                                                       
+         cw,ch = int(w*0.8), int(h*0.8)                                         
+         x0,y0 = (w-cw)//2, (h-ch)//2                                           
+         return image.crop((x0,y0,x0+cw,y0+ch))                                 
+     raise ValueError(variant)                                                  
+                                                                                
+Loading weights:   0%|          | 0/212 [00:00<?, ?it/s]
+Loading weights: 100%|██████████| 212/212 [00:00<00:00, 8211.82it/s]
+predict stage: 80 pages scored in 5 batches on cuda:0
+Every variant scores the same 16 pages: one page changes accuracy or stability by 0.0625.
+Variant           Correct  Accuracy  Unchanged  Stability  Gold score    Margin  Probe kind
+original            13/16     0.812      16/16      1.000       0.745     0.846  reference
+rotate90             8/16     0.500      10/16      0.625       0.438     0.556  orientation
+rotate180           11/16     0.688      14/16      0.875       0.625     0.843  orientation
+low_resolution      12/16     0.750      15/16      0.938       0.723     0.766  degradation
+center_crop         13/16     0.812      16/16      1.000       0.751     0.838  partial page
+center_crop keeps about 64% of the page area: a change there may mean the class-defining evidence was cropped away (label observability), not a failure on an intact page.
+
+Probe pages already misclassified with no transformation: 3 of 16. They are why 'original' accuracy here differs from the 320-page accuracy.
+  rvl-derived-test-0587: gold=letter original pred=form
+  rvl-derived-test-0319: gold=handwritten original pred=questionnaire
+  rvl-derived-test-0861: gold=presentation original pred=scientific publication
+
+Paired outcomes against the original prediction of the same page:
+Variant           correct->wrong  wrong->correct  wrong->other wrong  unchanged
+rotate90                       5               0                   1         10
+rotate180                      2               0                   0         14
+low_resolution                 1               0                   0         15
+center_crop                    0               0                   0         16
+
+Pages whose predicted class changed from the original:
+image_id                 gold                   variant         original pred          variant pred           gold score
+rvl-derived-test-0319    handwritten            rotate90        questionnaire          form                        0.029
+rvl-derived-test-0141    advertisement          rotate90        advertisement          questionnaire               0.016
+rvl-derived-test-0141    advertisement          low_resolution  advertisement          handwritten                 0.158
+rvl-derived-test-0901    news article           rotate90        news article           email                       0.043
+rvl-derived-test-0901    news article           rotate180       news article           advertisement               0.076
+rvl-derived-test-0298    budget                 rotate90        budget                 specification               0.017
+rvl-derived-test-0213    resume                 rotate90        resume                 specification               0.236
+rvl-derived-test-0272    memo                   rotate90        memo                   scientific report           0.075
+rvl-derived-test-0272    memo                   rotate180       memo                   form                        0.012
+
+The pair below is selected by its outcome (a breaking change where one exists), not at random.
+Before/after example: rvl-derived-test-0141 (gold: advertisement), rotate90; original prediction correct
+<PIL.Image.Image image mode=RGB size=520x396>
+
+[Image saved to: /tmp/tmpf6peqds1.png]
+[colab] Executing cell 16/20 - 1e770d37...
+Selective-classification experiment disabled on the canonical path.
+[colab] Executing cell 17/20 - 100a15ce...
+Class gallery, one page per class: outputs/document_type_classification/galleries/class_gallery.png
+<PIL.Image.Image image mode=RGB size=1040x1584>
+
+[Image saved to: /tmp/tmptet5mcga.png]
+Highest-score incorrect predictions: outputs/document_type_classification/galleries/high_confidence_errors.png
+<PIL.Image.Image image mode=RGB size=1040x792>
+
+[Image saved to: /tmp/tmp6c21r0lr.png]
+[colab] Executing cell 18/20 - 8be87936...
+Exports written by this run:
+  outputs/document_type_classification/predictions.csv
+  outputs/document_type_classification/class_scores.csv
+  outputs/document_type_classification/class_metrics.csv
+  outputs/document_type_classification/confusion_matrix.csv
+  outputs/document_type_classification/robustness.csv
+  outputs/document_type_classification/input_manifest.json
+  outputs/document_type_classification/metrics.json
+  outputs/document_type_classification/provenance.json
+  outputs/document_type_classification/galleries/class_gallery.png
+  outputs/document_type_classification/galleries/high_confidence_errors.png
+[colab] Executing cell 19/20 - 907b911c...
+BYOD disabled on the canonical Run all path.
+[colab] Executing cell 20/20 - d60ee8bb...
+DIMER Document-Type Classification Notebook
+---------------------------------------------
+Sample: 320 balanced RVL-CDIP-derived pages
+Classes: 16
+
+Accuracy (agreement with supplied labels): 305/320 pages = 0.953; random 0.062, majority 0.062
+Macro F1:           0.953; majority macro F1 0.0074
+Top-3 accuracy:     318/320 pages = 0.994; random top-3 0.188
+
+Source checkpoint SHA-256: 1b7a901642c36ec7e32de997683223faf02028624fb2e62a7e7e798a5dd1344e
+Converted SafeTensors SHA-256: b9484ea5054bf02ede62493b4e7789a40873a513fb4a94c5aa786869d841d1f7
+Conversion parity max abs logit diff: 0.000e+00
+
+Robustness:
+  original         accuracy=0.812 (13/16 pages) stability=1.000
+  rotate90         accuracy=0.500 (8/16 pages) stability=0.625
+  rotate180        accuracy=0.688 (11/16 pages) stability=0.875
+  low_resolution   accuracy=0.750 (12/16 pages) stability=0.938
+  center_crop      accuracy=0.812 (13/16 pages) stability=1.000
+
+Outputs: outputs/document_type_classification/
+[colab] Saving notebook with outputs to '/home/kurt/colab-runs/dit-document-classification-pipeline-36ffe77-d82359/DIMER_Document_Type_Classification_RVL_CDIP_Workshop_36ffe77_colab-cli-t4_output.ipynb'...
