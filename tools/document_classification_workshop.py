@@ -476,10 +476,15 @@ def load_converted_model():
 
     processor = load_image_processor(CONVERTED_DIR)
     t0 = time.perf_counter()
-    model = AutoModelForImageClassification.from_pretrained(
+    model, info = AutoModelForImageClassification.from_pretrained(
         str(CONVERTED_DIR),
         local_files_only=True,
-    ).to(device()).eval()
+        trust_remote_code=False,
+        use_safetensors=True,
+        output_loading_info=True,
+    )
+    check_loading_info(info, "converted snapshot")
+    model = model.to(device()).eval()
     model_load_seconds = time.perf_counter() - t0
     config_labels = [model.config.id2label[i] for i in range(16)]
     if config_labels != LABELS:

@@ -143,3 +143,22 @@ def test_the_workshop_conversion_keeps_names_and_parity(snapshot, tmp_path, monk
     monkeypatch.setattr(stages, "SOURCE_BIN_SHA256", stages.sha256_file(root / "pytorch_model.bin"))
     with pytest.raises(RuntimeError, match="source checkpoint.*classifier.bias"):
         stages.convert_and_verify()
+
+
+@needs_5
+@pytest.mark.parametrize("damage", ["missing", "unexpected"])
+def test_the_workshop_load_refuses_a_damaged_converted_snapshot(snapshot, monkeypatch, damage):
+    # from_pretrained only logs these; a missing tensor would be scored with random values.
+    from safetensors.torch import save_file
+
+    root, _, state = snapshot
+    monkeypatch.setattr(stages, "CONVERTED_DIR", root)
+    monkeypatch.setattr(stages, "device", lambda: "cpu")
+    stages.load_converted_model()
+    damaged = {k: v for k, v in state.items() if damage == "unexpected" or k != "classifier.bias"}
+    if damage == "unexpected":
+        damaged["extra.weight"] = torch.zeros(2)
+    save_file(damaged, str(root / "model.safetensors"), metadata={"format": "pt"})
+    name = "classifier.bias" if damage == "missing" else "extra.weight"
+    with pytest.raises(RuntimeError, match=f"converted snapshot.*{damage}_keys.*{name}"):
+        stages.load_converted_model()
