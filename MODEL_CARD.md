@@ -195,7 +195,7 @@ The Hugging Face model repository declares no model-specific licence. Microsoft'
 
 ## Verification records
 
-Executions of the tutorial notebook are recorded in [`docs/release-verification.md`](docs/release-verification.md). The one hosted execution so far:
+Executions of the tutorial notebook are recorded in [`docs/release-verification.md`](docs/release-verification.md). The latest is the 2026-12-11 Colab CLI run of the current notebook blob `5dfb480a` under `transformers 5.20.2`, whose printed metrics equal the 2026-10-12 run under 4.57.6. The first hosted execution:
 
 - **Date:** 2026-09-26
 - **Subject:** `tutorials/DIMER_Document_Type_Classification_RVL_CDIP_Workshop.ipynb` at commit `9e64856d38250b27ce63ff8b9eab2f311061c7b1`, notebook blob `56fb04d9`; the executed copy is archived under `docs/execution-evidence/2026-09-26/`
