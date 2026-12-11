@@ -286,6 +286,31 @@ def classification_metrics(
     return result
 
 
+def load_image_processor(location: str | Path) -> Any:
+    """Load the snapshot's image processor on the PIL backend, as transformers 4.57.6 did.
+
+    Under 5.x the auto loader returns the torchvision backend, whose pixel_values differ from 4.57.6's;
+    ``backend="pil"`` reproduces 4.57.6 exactly. 4.x has only the PIL processor.
+    """
+    import transformers
+
+    common = {"local_files_only": True, "trust_remote_code": False}
+    if int(transformers.__version__.split(".", 1)[0]) < 5:
+        return transformers.AutoImageProcessor.from_pretrained(location, **common)
+    processor = transformers.AutoImageProcessor.from_pretrained(location, backend="pil", **common)
+    name = type(processor).__name__
+    if name != "BeitImageProcessorPil":
+        raise RuntimeError(f"expected BeitImageProcessorPil (the PIL backend 4.57.6 used), got {name}")
+    return processor
+
+
+def check_loading_info(info: Mapping[str, Any]) -> None:
+    """Refuse a load that left any tensor missing, unexpected, mismatched or in error."""
+    problems = {key: sorted(map(str, value)) for key, value in info.items() if value}
+    if problems:
+        raise ValueError(f"SafeTensors state-dict mismatch; {problems}")
+
+
 def _canonical_labels(config: Any) -> tuple[str, ...]:
     labels = tuple(config.id2label[i] for i in range(config.num_labels))
     if labels != CLASS_NAMES:
@@ -309,17 +334,23 @@ class DiTDocumentClassificationPipeline:
         root = Path(weights_dir) if weights_dir is not None else DEFAULT_WEIGHTS_DIR
         verify_snapshot(root)
         import torch
-        from safetensors.torch import load_file
-        from transformers import AutoConfig, AutoImageProcessor, AutoModelForImageClassification
+        from transformers import AutoConfig, AutoModelForImageClassification
 
         config = AutoConfig.from_pretrained(root, local_files_only=True, trust_remote_code=False)
         _canonical_labels(config)
-        processor = AutoImageProcessor.from_pretrained(root, local_files_only=True, trust_remote_code=False)
-        model = AutoModelForImageClassification.from_config(config, trust_remote_code=False)
-        state = load_file(str(root / SERVING_FILENAME), device="cpu")
-        missing, unexpected = model.load_state_dict(state, strict=False)
-        if missing or unexpected:
-            raise ValueError(f"SafeTensors state-dict mismatch; missing={missing}, unexpected={unexpected}")
+        processor = load_image_processor(root)
+        # transformers 5.x renamed the BEiT modules (encoder.layer.N.attention.attention.query ->
+        # layers.N.attention.q_proj, ...), so the snapshot's 4.x tensor names reach the model only through
+        # from_pretrained, which maps them; a plain load_state_dict reports every block tensor missing.
+        model, info = AutoModelForImageClassification.from_pretrained(
+            root,
+            config=config,
+            local_files_only=True,
+            trust_remote_code=False,
+            use_safetensors=True,
+            output_loading_info=True,
+        )
+        check_loading_info(info)
         resolved = device or ("cuda" if torch.cuda.is_available() else "cpu")
         model.to(resolved).eval()
         return cls(model, processor, device=resolved)
